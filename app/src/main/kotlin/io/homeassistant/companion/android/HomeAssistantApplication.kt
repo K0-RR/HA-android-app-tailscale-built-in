@@ -34,6 +34,7 @@ import io.homeassistant.companion.android.common.util.di.SuspendProvider
 import io.homeassistant.companion.android.common.util.isAutomotive
 import io.homeassistant.companion.android.database.settings.SensorUpdateFrequencySetting
 import io.homeassistant.companion.android.database.settings.SettingsDao
+import io.homeassistant.companion.android.remoteaccess.RemoteAccessManager
 import io.homeassistant.companion.android.sensors.FoldableSensorManager
 import io.homeassistant.companion.android.sensors.SensorReceiver
 import io.homeassistant.companion.android.settings.language.LanguagesManager
@@ -88,6 +89,9 @@ open class HomeAssistantApplication : Application() {
     @Inject
     internal lateinit var foldableSensorManager: FoldableSensorManager
 
+    @Inject
+    internal lateinit var remoteAccessManager: RemoteAccessManager
+
     override fun onCreate() {
         // We should initialize the logger as early as possible in the lifecycle of the application
         Timber.plant(Timber.DebugTree())
@@ -127,6 +131,8 @@ open class HomeAssistantApplication : Application() {
             languagesManager.applyCurrentLang()
             nightModeManager.applyCurrentNightMode()
             shortcutManager.migrateLegacyShortcuts()
+
+            remoteAccessManager.autoConnect()
         }
 
         configureComposeDiagnosticStackTrace(isDebug = BuildConfig.DEBUG)
