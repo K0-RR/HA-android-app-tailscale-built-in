@@ -65,14 +65,22 @@ jobs:
             echo "ok=false" >>"$GITHUB_OUTPUT"
           fi
 
-      - name: Build native overlay-network AAR
-        if: hashFiles('native/**/go.mod') != ''
-        run: bash native/build-aar.sh
-
       - uses: ./.github/actions/setup-build-env
         with:
           mock-google-services: "true"
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      # The AAR is built after the JDK setup because gomobile runs gobind on the
+      # JVM, and it needs the Android NDK from the runner's SDK.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: hashFiles('native/**/go.mod') != ''
+        with:
+          go-version-file: native/tsnet/go.mod
+          cache-dependency-path: native/tsnet/go.sum
+
+      - name: Build native overlay-network AAR
+        if: hashFiles('native/**/go.mod') != ''
+        run: bash native/build-aar.sh
 
       - uses: ./.github/actions/generate-dummy-keystore
 
