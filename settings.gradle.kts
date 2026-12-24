@@ -8,6 +8,7 @@ include(
     ":microwakeword",
     ":provides-sensor-processor",
     ":webrtc",
+    ":remoteaccess",
 )
 
 rootProject.name = "home-assistant-android"
