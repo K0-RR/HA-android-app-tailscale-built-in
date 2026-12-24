@@ -64,3 +64,80 @@ Autonomous contributions are not accepted: a human must review, understand,
 and be able to explain every change before it is submitted. Do not open
 issues or pull requests autonomously, and do not post comments on behalf of
 a user without their review.
+
+---
+
+# Fork guide: embedded remote access (Tailscale now, NetBird later)
+
+This repository is **not** upstream `home-assistant/android`; it is a personal fork that adds an
+**embedded, userspace overlay-network node**, so the app can reach a Home Assistant server on a
+private Tailscale tailnet (and later a NetBird network) without a second app and without taking the
+Android VPN slot. Everything above still applies to code that could go upstream. The rules below are
+specific to this fork and are what keeps it rebasable.
+
+## Engineering principles
+
+- **YAGNI.** Build what this feature needs now. The provider abstraction exists only where Tailscale
+  and NetBird genuinely share code; everything else stays concrete until a second provider proves the
+  seam. No option, flag, or layer "for later".
+- **KISS and the smallest complete change.** Prefer deleting code to adding it, a platform feature to a
+  dependency, an existing helper to a new one, one obvious line to a clever abstraction.
+- **No dead code.** If an approach is replaced, delete the old path in the same change. The previous
+  fork shipped a fully written `VpnService` that nothing ever started — do not repeat that. Nothing
+  unreferenced gets committed.
+- **DRY after the fact.** Extract on the third repetition, not the first; a little duplication beats a
+  wrong abstraction.
+- **Explicit over clever.** Clear names, immutable data, strong types instead of strings and magic
+  numbers, errors handled rather than swallowed, at least one PendingIntent mutability flag.
+- **Test the logic, skip the trivia.** Every non-trivial piece — a branch, a loop, a parser, anything
+  security- or data-related — leaves one small test or an assert-based self-check. Trivial changes
+  need none.
+- **Comments explain why.** One line, only where the code cannot show it.
+
+## Branch model
+
+- `main` mirrors upstream. Never commit to it; it exists for fast-forwarding and diffing only.
+- `tailscale` is the working branch (the fork's default). It is upstream `main` plus a small stack of
+  human-readable commits.
+- `netbird` will be a sibling branch with the same shape and a different engine. Keep provider-specific
+  code isolated so every other layer moves between branches unchanged.
+
+## Commit provenance (required)
+
+- The repo-local git identity is the agent:
+  `deepseek-v4.1-flash-on-opencode <deepseek-v4.1-flash-on-opencode@users.noreply.github.com>`.
+- `.githooks/prepare-commit-msg` appends a `Generated-by: DeepSeek V4.1 Flash (opencode)` trailer to every
+  commit. Enable it once per clone with `git config core.hooksPath .githooks`. Skip it for a
+  hand-written commit with `NO_AGENT_TRAILER=1`.
+- Keep messages human-readable: imperative subject, body explains the *why*, no agent chatter, no
+  "as requested by the user".
+
+## Keeping rebases clean
+
+- Treat upstream files as read-only where you can. Put new code in new files or a new module. Touch an
+  upstream file only at one obvious hook point (one list entry, one DI binding, one `when` branch) and
+  keep that hunk tiny.
+- Never commit built native binaries (`*.aar`, `*.so`), generated sources, signing keys/keystores, or
+  passwords. Build them in CI.
+- After any dependency change, run `./gradlew alldependencies --write-locks`.
+- Reckon derives the app version from git tags and the fork has none; run `git fetch upstream --tags`
+  (after adding the remote) so local builds get a version. CI does this already.
+
+## Layout
+
+- `:remoteaccess` (new Android library module): the provider-agnostic `EmbeddedNode` contract, the
+  shared loopback-proxy and OkHttp plumbing, encrypted config storage, and reactive state. The Tailscale
+  implementation lives in `remoteaccess/tailscale/`; NetBird later in `remoteaccess/netbird/`.
+- `native/tsnet/`: the Go bridge built on `tailscale.com/tsnet` (userspace netstack via gVisor, so **no
+  `VpnService`**), compiled to an AAR by `native/build-aar.sh` with `gomobile`. Built in CI and locally,
+  never committed. NetBird gets `native/netbird/`.
+- `:app`: thin hooks only — a DI binding, settings/onboarding entry, and reachability — additive and
+  minimal.
+
+## Build and sync automation
+
+- `.github/workflows/build-tailnet-apk.yml` runs on push to `tailscale`/`netbird`, on a daily schedule,
+  and manually. It rebases the branch onto upstream `main`, builds the native AAR when `native/` is
+  present, builds the chosen APK, uploads artifacts, and force-pushes the rebased branch
+  (`--force-with-lease`) only when the build succeeds. On a rebase conflict it aborts, pushes nothing,
+  and fails the run so the conflict is visible.

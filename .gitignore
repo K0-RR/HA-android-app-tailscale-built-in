@@ -374,3 +374,8 @@ merged_results.sarif
 !.claude/skills
 !.claude/settings.json
 .cursor
+
+# Fork: native overlay-network artifacts are built, never committed (see AGENTS.md)
+*.aar
+native/**/libs/
+native/**/*.so

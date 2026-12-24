@@ -1,0 +1,96 @@
+name: Build tailnet APK
+
+# Rebase this fork onto upstream Home Assistant, build the app (and the native
+# overlay-network AAR once its Go sources land), and publish the APKs.
+# See AGENTS.md, "Fork guide: embedded remote access".
+
+on: # yamllint disable-line rule:truthy
+  push:
+    branches:
+      - tailscale
+      - netbird
+  schedule:
+    - cron: "37 4 * * *" # daily poll: upstream cannot trigger us directly
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: App flavor to build
+        type: choice
+        options:
+          - minimal
+          - full
+        default: minimal
+      build_type:
+        description: Build type to produce
+        type: choice
+        options:
+          - release
+          - debug
+        default: release
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write # to push the rebased branch
+
+jobs:
+  build:
+    name: Rebase, build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout ${{ github.ref_name }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Rebase onto upstream main
+        id: rebase
+        run: |
+          set -euo pipefail
+          git config user.name "${{ vars.AGENT_GIT_NAME || 'deepseek-v4.1-flash-on-opencode' }}"
+          git config user.email "${{ vars.AGENT_GIT_EMAIL || 'deepseek-v4.1-flash-on-opencode@users.noreply.github.com' }}"
+          git remote add upstream https://github.com/home-assistant/android.git
+          git fetch --no-tags upstream main
+          # Reckon derives the app version from git tags; the fork carries none, so borrow upstream's.
+          git fetch --tags upstream
+          if git rebase upstream/main; then
+            echo "ok=true" >>"$GITHUB_OUTPUT"
+          else
+            git rebase --abort
+            echo "::error title=Rebase conflict::Branch ${{ github.ref_name }} does not rebase cleanly onto upstream main. Resolve it locally; nothing was pushed."
+            echo "ok=false" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Build native overlay-network AAR
+        if: hashFiles('native/**/go.mod') != ''
+        run: bash native/build-aar.sh
+
+      - uses: ./.github/actions/setup-build-env
+        with:
+          mock-google-services: "true"
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - uses: ./.github/actions/generate-dummy-keystore
+
+      - name: Build APK
+        run: |
+          set -euo pipefail
+          flavor="${{ github.event.inputs.flavor || 'minimal' }}"
+          type="${{ github.event.inputs.build_type || 'release' }}"
+          ./gradlew ":app:assemble${flavor^}${type^}"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-${{ github.ref_name }}
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Push rebased branch
+        if: steps.rebase.outputs.ok == 'true' && github.event_name == 'push'
+        run: git push --force-with-lease origin HEAD:${{ github.ref_name }}
