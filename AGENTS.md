@@ -126,8 +126,13 @@ specific to this fork and are what keeps it rebasable.
 ## Layout
 
 - `:remoteaccess` (new Android library module): the provider-agnostic `EmbeddedNode` contract, the
-  shared loopback-proxy and OkHttp plumbing, encrypted config storage, and reactive state. The Tailscale
-  implementation lives in `remoteaccess/tailscale/`; NetBird later in `remoteaccess/netbird/`.
+  shared loopback-proxy and OkHttp plumbing, config, and reactive state. The Tailscale implementation
+  lives in `remoteaccess/tailscale/`; NetBird later in `remoteaccess/netbird/`.
+- Reachability, and the one deliberate exception: the app's own HTTP stacks use the node's
+  authenticated loopback SOCKS5 proxy, but the frontend runs in a WebView, which cannot send proxy
+  credentials. That traffic goes through a second, **unauthenticated** loopback HTTP proxy, scoped by
+  binding to `127.0.0.1`, by dialing only through the node, and by existing only while the user has
+  remote access switched on. Keep that scope when changing the proxy.
 - `native/tsnet/`: the Go bridge built on `tailscale.com/tsnet` (userspace netstack via gVisor, so **no
   `VpnService`**), compiled to an AAR by `native/build-aar.sh` with `gomobile`. Built in CI and locally,
   never committed. NetBird gets `native/netbird/`.

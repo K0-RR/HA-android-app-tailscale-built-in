@@ -1,12 +1,20 @@
-// Package tsbridge embeds a userspace Tailscale node into the Home Assistant
+// Package tailnet embeds a userspace Tailscale node into the Home Assistant
 // Android app and exposes it through a gomobile-friendly API.
 //
 // The node runs entirely in userspace (tsnet): it never creates a TUN device
 // and never touches VpnService, so the Android VPN slot stays free and no
-// second app is needed. The app reaches tailnet hosts through the SOCKS5 proxy
-// that tsnet serves on loopback, authenticating with a random per-process
-// password (loopback ports are reachable by every app on the device, so an
-// unauthenticated proxy would hand the tailnet to any other app).
+// second app is needed. The app reaches tailnet hosts through two loopback
+// proxies:
+//
+//   - a SOCKS5 proxy that tsnet serves itself, authenticating with a random
+//     per-process password. Loopback ports are reachable by every app on the
+//     device, so an unauthenticated proxy would hand the tailnet to any other
+//     app. The app's own HTTP stacks use this one.
+//   - a plain HTTP forward proxy (CONNECT and absolute-form requests) that does
+//     not authenticate. The WebView cannot send proxy credentials, and the
+//     frontend runs in a WebView, so this is the only way to reach it. It dials
+//     only through the node, so it can only reach tailnet hosts, and it exists
+//     only while the user has remote access switched on.
 //
 // Android denies apps the netlink socket that Go's net.Interfaces uses, so the
 // device's interface list is handed in from java.net.NetworkInterface instead.
@@ -17,8 +25,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
+	"net/http"
+	"net/http/httputil"
 	"os"
 	"strings"
 	"sync"
@@ -33,22 +44,27 @@ import (
 const socksUser = "tsnet"
 
 const (
-	statusTimeout = 5 * time.Second
-	logoutTimeout = 15 * time.Second
+	statusTimeout      = 5 * time.Second
+	logoutTimeout      = 15 * time.Second
+	dialAttemptTimeout = 4 * time.Second
+	dialRetryPause     = 250 * time.Millisecond
+	dialTotalTimeout   = 30 * time.Second
 )
 
 var errNotRunning = errors.New("node is not running")
 
 var (
-	mu        sync.Mutex
-	server    *tsnet.Server
-	proxyAddr string
-	proxyPass string
-	lastErr   string
+	mu          sync.Mutex
+	server      *tsnet.Server
+	proxyAddr   string
+	proxyPass   string
+	webViewLn   net.Listener
+	webViewAddr string
+	lastErr     string
 )
 
-// Start brings the node up and starts its loopback SOCKS5 proxy. It returns as
-// soon as the node begins connecting: poll StatusJSON for progress and for the
+// Start brings the node up and starts the loopback proxies. It returns as soon
+// as the node begins connecting: poll StatusJSON for progress and for the
 // interactive login URL. authKey may be empty when the node is already logged
 // in from a previous run. interfaces is the description built by the Kotlin
 // side's NetworkInterfaces.
@@ -90,7 +106,14 @@ func Start(stateDir, hostname, authKey, interfaces string) error {
 		lastErr = err.Error()
 		return err
 	}
-	server, proxyAddr, proxyPass, lastErr = srv, addr, proxyCred, ""
+	webLn, err := startHTTPProxy(srv)
+	if err != nil {
+		srv.Close()
+		lastErr = err.Error()
+		return err
+	}
+	server, proxyAddr, proxyPass = srv, addr, proxyCred
+	webViewLn, webViewAddr, lastErr = webLn, webLn.Addr().String(), ""
 	return nil
 }
 
@@ -103,11 +126,15 @@ func Stop() {
 }
 
 func stopLocked() {
+	if webViewLn != nil {
+		_ = webViewLn.Close()
+		webViewLn = nil
+	}
 	if server != nil {
 		_ = server.Close()
 		server = nil
 	}
-	proxyAddr, proxyPass = "", ""
+	proxyAddr, proxyPass, webViewAddr = "", "", ""
 }
 
 // Logout removes the node from the tailnet and stops it.
@@ -128,8 +155,8 @@ func Logout() error {
 	return err
 }
 
-// ProxyAddr is the "host:port" of the loopback SOCKS5 proxy, or "" when the
-// node is stopped.
+// ProxyAddr is the "host:port" of the authenticated loopback SOCKS5 proxy, or
+// "" when the node is stopped.
 func ProxyAddr() string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -146,6 +173,14 @@ func ProxyPassword() string {
 	mu.Lock()
 	defer mu.Unlock()
 	return proxyPass
+}
+
+// WebViewProxyAddr is the "host:port" of the unauthenticated loopback HTTP
+// proxy the WebView points at, or "" when the node is stopped.
+func WebViewProxyAddr() string {
+	mu.Lock()
+	defer mu.Unlock()
+	return webViewAddr
 }
 
 // SetInterfaces updates the interface list from the Kotlin side and asks the
@@ -236,6 +271,113 @@ func parseInterfaces(desc string) []netmon.Interface {
 		})
 	}
 	return out
+}
+
+// httpProxy is a minimal forward proxy whose upstream connections all go
+// through the node. It serves the WebView, which cannot authenticate, so it is
+// deliberately open to other apps on the device: loopback only, tailnet
+// destinations only, alive only while remote access is on.
+type httpProxy struct {
+	node *tsnet.Server
+	once sync.Once
+	rp   *httputil.ReverseProxy
+}
+
+// startHTTPProxy serves the forward proxy on an ephemeral loopback port and
+// returns its listener.
+func startHTTPProxy(srv *tsnet.Server) (net.Listener, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	p := &httpProxy{node: srv}
+	go func() { _ = http.Serve(ln, p) }()
+	return ln, nil
+}
+
+func (p *httpProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The WebView cannot send credentials, and nothing here should be trusted
+	// with any: drop whatever a client claimed.
+	r.Header.Del("Proxy-Authorization")
+	if r.Method == http.MethodConnect {
+		p.connect(w, r)
+		return
+	}
+	if r.URL.Host == "" {
+		http.Error(w, "absolute-form request required", http.StatusBadRequest)
+		return
+	}
+	p.once.Do(func() {
+		p.rp = &httputil.ReverseProxy{
+			Rewrite:       func(pr *httputil.ProxyRequest) { pr.Out.URL = pr.In.URL },
+			FlushInterval: -1,
+			Transport: &http.Transport{
+				DialContext:           p.dial,
+				MaxIdleConnsPerHost:   4,
+				IdleConnTimeout:       90 * time.Second,
+				ResponseHeaderTimeout: 10 * time.Minute,
+			},
+		}
+	})
+	p.rp.ServeHTTP(w, r)
+}
+
+// dial opens a connection through the node, retrying short-lived attempts until
+// the total timeout. Right after start the node works from a cached netmap
+// without peers, and a dial begun then never recovers once the peers arrive;
+// the same happens across network switches, so retrying is what gets through.
+func (p *httpProxy) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, dialTotalTimeout)
+	defer cancel()
+	for {
+		attempt, cancelAttempt := context.WithTimeout(ctx, dialAttemptTimeout)
+		conn, err := p.node.Dial(attempt, network, addr)
+		cancelAttempt()
+		if err == nil {
+			return conn, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(dialRetryPause):
+		}
+	}
+}
+
+func (p *httpProxy) connect(w http.ResponseWriter, r *http.Request) {
+	upstream, err := p.dial(r.Context(), "tcp", r.Host)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	hijacker, ok := w.(http.Hijacker)
+	if !ok {
+		upstream.Close()
+		http.Error(w, "hijacking unsupported", http.StatusInternalServerError)
+		return
+	}
+	client, buffered, err := hijacker.Hijack()
+	if err != nil {
+		upstream.Close()
+		return
+	}
+	if _, err := client.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n")); err != nil {
+		client.Close()
+		upstream.Close()
+		return
+	}
+	go func() {
+		// The client may already have sent TLS bytes that the server buffered.
+		if n := buffered.Reader.Buffered(); n > 0 {
+			if pending, _ := buffered.Reader.Peek(n); len(pending) > 0 {
+				_, _ = upstream.Write(pending)
+			}
+		}
+		_, _ = io.Copy(upstream, client)
+		upstream.Close()
+	}()
+	_, _ = io.Copy(client, upstream)
+	client.Close()
 }
 
 type status struct {
