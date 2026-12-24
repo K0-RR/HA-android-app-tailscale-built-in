@@ -19,17 +19,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import io.homeassistant.companion.android.BuildConfig
 import io.homeassistant.companion.android.common.data.HomeAssistantApis
 import io.homeassistant.companion.android.common.data.prefs.NightModeTheme
 import io.homeassistant.companion.android.common.util.FailFast
 import io.homeassistant.companion.android.common.util.SdkVersion
+import io.homeassistant.companion.android.remoteaccess.RemoteAccessManager
+import io.homeassistant.companion.android.remoteaccess.proxy.WebViewProxy
 import timber.log.Timber
 
 /**
@@ -44,6 +52,16 @@ const val BLANK_URL = "about:blank"
 const val EXTERNAL_AUTH_QUERY_PARAM = "external_auth"
 
 @VisibleForTesting const val HA_WEBVIEW_TAG = "ha_web_view_tag"
+
+/**
+ * Reaches the remote-access manager from a composable so a WebView can be routed through the
+ * embedded overlay node's loopback proxy. Resolves to null outside a Hilt process.
+ */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface RemoteAccessEntryPoint {
+    fun remoteAccessManager(): RemoteAccessManager
+}
 
 /**
  * A composable that displays a WebView specifically configured for Home Assistant.
@@ -89,6 +107,19 @@ fun HAWebView(
     val uiMode = LocalConfiguration.current.uiMode
     val modifier = modifier.testTag(HA_WEBVIEW_TAG)
 
+    // While remote access is on, route the WebView through the embedded node's loopback proxy. The
+    // WebView cannot use the app's process-wide ProxySelector, so its proxy is set on the view.
+    val context = LocalContext.current
+    val remoteAccessManager = remember(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(context.applicationContext, RemoteAccessEntryPoint::class.java)
+                .remoteAccessManager()
+        }.getOrNull()
+    }
+    val webViewProxyAddress = remoteAccessManager?.let {
+        it.webViewProxyAddress.collectAsStateWithLifecycle().value
+    }
+
     // In preview/screenshot mode, show a placeholder instead of WebView
     // to avoid having issue with screenshots.
     if (LocalInspectionMode.current) {
@@ -119,9 +150,10 @@ fun HAWebView(
                 }
             },
             update = { view ->
-                nightModeTheme?.let {
-                    if (view is WebView) {
-                        view.settings.setNightModeTheme(it, uiMode)
+                if (view is WebView) {
+                    nightModeTheme?.let { view.settings.setNightModeTheme(it, uiMode) }
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                        webViewProxyAddress?.let { WebViewProxy.apply(view, it) } ?: WebViewProxy.clear(view)
                     }
                 }
             },
