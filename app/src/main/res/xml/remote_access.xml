@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.preference.PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <SwitchPreference
+        android:key="remote_access_enabled"
+        android:title="@string/remote_access"/>
+    <EditTextPreference
+        android:key="remote_access_hostname"
+        android:title="@string/remote_access_hostname"
+        android:dialogTitle="@string/remote_access_hostname"/>
+    <Preference
+        android:key="remote_access_status"
+        android:title="@string/remote_access_status"/>
+    <Preference
+        android:key="remote_access_sign_in"
+        android:title="@string/remote_access_sign_in"
+        android:summary="@string/remote_access_sign_in_summary"
+        app:isPreferenceVisible="false"/>
+    <Preference
+        android:key="remote_access_logout"
+        android:title="@string/remote_access_logout"
+        android:summary="@string/remote_access_logout_summary"/>
+</androidx.preference.PreferenceScreen>

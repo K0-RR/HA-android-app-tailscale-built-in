@@ -49,6 +49,7 @@ import io.homeassistant.companion.android.settings.mediacontrols.MediaControlsSe
 import io.homeassistant.companion.android.settings.notification.NotificationChannelFragment
 import io.homeassistant.companion.android.settings.notification.NotificationHistoryFragment
 import io.homeassistant.companion.android.settings.qs.ManageTilesFragment
+import io.homeassistant.companion.android.settings.remoteaccess.RemoteAccessSettingsFragment
 import io.homeassistant.companion.android.settings.sensor.SensorSettingsFragment
 import io.homeassistant.companion.android.settings.sensor.SensorUpdateFrequencyFragment
 import io.homeassistant.companion.android.settings.server.ServerSettingsFragment
@@ -184,6 +185,14 @@ class SettingsFragment(
             parentFragmentManager.commit {
                 replace(R.id.content, GesturesFragment::class.java, null)
                 addToBackStack(getString(commonR.string.gestures))
+            }
+            return@setOnPreferenceClickListener true
+        }
+
+        findPreference<Preference>("remote_access")?.setOnPreferenceClickListener {
+            parentFragmentManager.commit {
+                replace(R.id.content, RemoteAccessSettingsFragment::class.java, null)
+                addToBackStack(getString(commonR.string.remote_access))
             }
             return@setOnPreferenceClickListener true
         }

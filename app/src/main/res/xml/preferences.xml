@@ -38,6 +38,10 @@
     <PreferenceCategory
         android:title="@string/other_settings">
         <Preference
+            android:key="remote_access"
+            android:title="@string/remote_access"
+            android:summary="@string/remote_access_summary"/>
+        <Preference
             android:key="gestures"
             android:icon="@drawable/ic_gestures"
             android:title="@string/gestures"/>
