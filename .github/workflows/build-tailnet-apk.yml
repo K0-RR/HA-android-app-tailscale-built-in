@@ -99,9 +99,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Push rebased branch
+        if: steps.rebase.outputs.ok == 'true' && github.event_name == 'push'
+        run: git push --force-with-lease origin HEAD:${{ github.ref_name }}
+
       # The artifact above expires and is buried on the run page. This is the
       # durable download: one rolling release per branch, replaced in place, so
-      # the fork never accumulates release history.
+      # the fork never accumulates release history. It runs after the push, so a
+      # release problem can never leave the branch unrebased; and it passes
+      # --repo because the rebase step retargets this branch's upstream to
+      # home-assistant/android, which is what gh would otherwise resolve to.
       - name: Publish the APK as a rolling release
         if: github.event_name == 'push'
         env:
@@ -111,12 +118,9 @@ jobs:
           shopt -s globstar nullglob
           apks=(app/build/outputs/apk/**/*.apk)
           tag="${{ github.ref_name }}-latest"
-          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
+          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$tag" "${apks[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse HEAD)" \
             --title "${{ github.ref_name }} — embedded overlay network" \
             --notes "Built by [run ${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) from the \`${{ github.ref_name }}\` branch. Signed with the CI dummy keystore: uninstall any existing copy before installing."
-
-      - name: Push rebased branch
-        if: steps.rebase.outputs.ok == 'true' && github.event_name == 'push'
-        run: git push --force-with-lease origin HEAD:${{ github.ref_name }}
