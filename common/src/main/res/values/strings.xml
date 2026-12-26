@@ -1603,6 +1603,11 @@
     <string name="remote_access">Remote access</string>
     <string name="remote_access_summary">Reach this server over a private network without a VPN app</string>
     <string name="remote_access_use">Connect through a private network</string>
+    <string name="remote_access_auth_key">Sign-in key</string>
+    <string name="remote_access_auth_key_default">tskey-auth-…</string>
+    <string name="remote_access_auth_key_action">Sign in with this key</string>
+    <string name="remote_access_use_auth_key">Sign in with a key instead</string>
+    <string name="remote_access_peers">Devices in this network</string>
     <string name="remote_access_hostname">Node name</string>
     <string name="remote_access_hostname_default">Not set</string>
     <string name="remote_access_status">Status</string>

@@ -15,7 +15,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,22 +38,36 @@ import io.homeassistant.companion.android.common.compose.theme.HADimens
 import io.homeassistant.companion.android.common.compose.theme.HATextStyle
 import io.homeassistant.companion.android.common.compose.theme.LocalHAColorScheme
 
+/** Where Home Assistant listens unless the server was configured otherwise. */
+private const val DEFAULT_SERVER_PORT = 8123
+
 /**
  * Runs the embedded overlay-network node: switches it on, names the device, walks through the
- * sign-in, and shows the address this device answers on.
+ * sign-in, and lists what else is on the network.
  *
  * It is reachable from settings and, deliberately, from onboarding: the server address cannot even
  * resolve until the node is up, so a first-time user away from home has no other way in.
+ *
+ * @param onUseAddress Called with a server URL chosen from the peer list. When null, the URL is
+ *  copied to the clipboard instead, which is all the settings screen can usefully do with it.
  */
 @Composable
 internal fun RemoteAccessPanel(
     modifier: Modifier = Modifier,
+    onUseAddress: ((String) -> Unit)? = null,
     viewModel: RemoteAccessViewModel = hiltViewModel(),
 ) {
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     val hostname by viewModel.hostname.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val peers by viewModel.peers.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var key by remember { mutableStateOf("") }
+    var showKeyField by remember { mutableStateOf(false) }
+
+    // The peer list is a round trip into the node, so it is read when the node reports a new state
+    // rather than on every status poll.
+    LaunchedEffect(status.state) { viewModel.refreshPeers() }
 
     Column(
         modifier = modifier
@@ -101,6 +119,32 @@ internal fun RemoteAccessPanel(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+
+            // A key signs in without a browser, which is the only option on a device with no one to
+            // approve it. Tucked away, since the interactive flow is the one to reach for first.
+            if (showKeyField) {
+                HATextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text(stringResource(commonR.string.remote_access_auth_key)) },
+                    placeholder = { Text(stringResource(commonR.string.remote_access_auth_key_default)) },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    maxLines = 1,
+                )
+                HAPlainButton(
+                    text = stringResource(commonR.string.remote_access_auth_key_action),
+                    onClick = { viewModel.connectWithKey(key) },
+                    enabled = key.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                HAPlainButton(
+                    text = stringResource(commonR.string.remote_access_use_auth_key),
+                    onClick = { showKeyField = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             address(status)?.let { nodeAddress ->
                 Column(verticalArrangement = Arrangement.spacedBy(HADimens.SPACE1)) {
                     Text(
@@ -115,6 +159,27 @@ internal fun RemoteAccessPanel(
                     )
                 }
             }
+
+            if (peers.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(HADimens.SPACE1)) {
+                    Text(
+                        text = stringResource(commonR.string.remote_access_peers),
+                        style = HATextStyle.BodyMedium,
+                        color = LocalHAColorScheme.current.colorOnNeutralNormal,
+                    )
+                    peers.forEach { peer ->
+                        HAPlainButton(
+                            text = peer.displayName,
+                            onClick = {
+                                val url = serverUrl(peer) ?: return@HAPlainButton
+                                if (onUseAddress != null) onUseAddress(url) else context.copyAddress(url)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
             HAPlainButton(
                 text = stringResource(commonR.string.remote_access_logout),
                 onClick = viewModel::logout,
@@ -127,6 +192,14 @@ internal fun RemoteAccessPanel(
 
 /** The address this device answers on, once the node is up. */
 private fun address(status: RemoteAccessStatus): String? = status.dnsName ?: status.addresses.firstOrNull()
+
+/**
+ * What to point this app at for [peer], or null while it is unreachable. The port is Home
+ * Assistant's default, and the field the address lands in is editable, so a server on another port
+ * is one tap away from being corrected.
+ */
+private fun serverUrl(peer: RemoteAccessPeer): String? =
+    if (peer.online) peer.reachableName?.let { "http://$it:$DEFAULT_SERVER_PORT" } else null
 
 private fun Context.copyAddress(address: String) {
     getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(address, address))

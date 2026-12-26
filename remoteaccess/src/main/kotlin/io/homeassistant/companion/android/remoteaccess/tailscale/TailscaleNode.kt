@@ -1,11 +1,13 @@
 package io.homeassistant.companion.android.remoteaccess.tailscale
 
 import io.homeassistant.companion.android.remoteaccess.EmbeddedNode
+import io.homeassistant.companion.android.remoteaccess.RemoteAccessPeer
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessProvider
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessStatus
 import io.homeassistant.companion.android.remoteaccess.tailscale.tailnet.Tailnet
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 
@@ -52,6 +54,10 @@ internal class TailscaleNode @Inject constructor() : EmbeddedNode {
 
     override fun status(): RemoteAccessStatus =
         json.decodeFromString(TailscaleStatusWire.serializer(), Tailnet.statusJSON()).toStatus()
+
+    override fun peers(): List<RemoteAccessPeer> =
+        json.decodeFromString(ListSerializer(TailscalePeerWire.serializer()), Tailnet.peersJSON())
+            .map { it.toPeer() }
 
     /**
      * Runs a bridge call that signals failure by throwing, and logs it instead of propagating it:

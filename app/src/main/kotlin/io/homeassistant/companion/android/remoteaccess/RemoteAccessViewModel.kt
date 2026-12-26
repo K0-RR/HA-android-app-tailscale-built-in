@@ -25,11 +25,20 @@ internal class RemoteAccessViewModel @Inject constructor(
     /** The current node state. */
     val status: StateFlow<RemoteAccessStatus> = manager.status
 
+    /** The devices the node can see. Empty until [refreshPeers] has run. */
+    val peers: StateFlow<List<RemoteAccessPeer>> = manager.peers
+
     /** Turns remote access on or off, remembering the choice. */
     fun setEnabled(enabled: Boolean) = manager.setEnabled(enabled)
 
     /** Remembers the device name to use the next time the node starts. */
     fun setHostname(hostname: String) = manager.setHostname(hostname)
+
+    /** Signs in with a key instead of the interactive flow, restarting the node if needed. */
+    fun connectWithKey(authKey: String) = manager.connectWithKey(authKey)
+
+    /** Reads the devices the node can see. */
+    fun refreshPeers() = manager.refreshPeers()
 
     /** Removes this device from the overlay network. */
     fun logout() = manager.logout()

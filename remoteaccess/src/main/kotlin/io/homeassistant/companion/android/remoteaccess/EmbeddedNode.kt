@@ -52,4 +52,7 @@ interface EmbeddedNode {
 
     /** Reads the node state now. Blocking: call it off the main thread. */
     fun status(): RemoteAccessStatus
+
+    /** Reads the devices the node can see now. Blocking: call it off the main thread. */
+    fun peers(): List<RemoteAccessPeer>
 }

@@ -65,6 +65,18 @@ class RemoteAccessManager @Inject constructor(
 
     private var pollJob: Job? = null
 
+    private val _peers = MutableStateFlow<List<RemoteAccessPeer>>(emptyList())
+
+    /** The devices the node can see. Empty until [refreshPeers] has run. */
+    val peers: StateFlow<List<RemoteAccessPeer>> = _peers.asStateFlow()
+
+    /**
+     * A sign-in key to start the node with instead of the interactive flow. Kept in memory only:
+     * it is a credential, and the node stores its own once it has signed in.
+     */
+    @Volatile
+    private var authKey: String = ""
+
     init {
         // The app's own HTTP stacks resolve the JVM-wide ProxySelector (OkHttp defaults to it)
         // and answer the SOCKS challenge through the JVM-wide Authenticator. The selector reads
@@ -88,7 +100,7 @@ class RemoteAccessManager @Inject constructor(
     fun setEnabled(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
         _enabled.value = enabled
-        if (enabled) connect(_hostname.value) else disconnect()
+        if (enabled) connect(_hostname.value, authKey) else disconnect()
     }
 
     /** Remembers the device name to use the next time the node starts. */
@@ -98,24 +110,64 @@ class RemoteAccessManager @Inject constructor(
         _hostname.value = name
     }
 
+    /**
+     * Signs in with [authKey] instead of the interactive flow, restarting the node when it is
+     * already up so the key is actually the credential that gets used.
+     */
+    fun connectWithKey(authKey: String) {
+        val key = authKey.trim()
+        this.authKey = key
+        if (key.isEmpty()) return
+        stopPolling()
+        scope.launch {
+            node.stop()
+            node.start(stateDir().absolutePath, _hostname.value, key, NetworkInterfaces.describe())
+            updateProxy()
+            startPolling()
+        }
+    }
+
     /** Brings the node up on launch when the user left remote access on. */
     fun autoConnect() {
-        if (_enabled.value) connect(_hostname.value)
+        if (_enabled.value) connect(_hostname.value, authKey)
     }
 
     /** Brings the node up. [authKey] may be empty for an interactive sign-in. */
     fun connect(hostname: String, authKey: String = "") {
         if (pollJob != null) return
-        val stateDir = File(context.filesDir, STATE_DIR).apply { mkdirs() }
         scope.launch {
-            node.start(stateDir.absolutePath, hostname, authKey, NetworkInterfaces.describe())
+            node.start(stateDir().absolutePath, hostname, authKey, NetworkInterfaces.describe())
             updateProxy()
         }
+        startPolling()
+    }
+
+    private fun startPolling() {
         pollJob = scope.launch {
             while (isActive) {
                 publishStatus()
                 delay(POLL_INTERVAL_MS)
             }
+        }
+    }
+
+    private fun stateDir(): File = File(context.filesDir, STATE_DIR).apply { mkdirs() }
+
+    /**
+     * Reads the devices the node can see. Peers change slowly, so this is called when a screen
+     * showing them appears rather than on every status poll.
+     */
+    fun refreshPeers() {
+        if (pollJob == null) {
+            _peers.value = emptyList()
+            return
+        }
+        scope.launch {
+            _peers.value = runCatching { node.peers() }
+                .getOrElse {
+                    Timber.w(it, "Could not read the devices in the network")
+                    emptyList()
+                }
         }
     }
 
@@ -126,6 +178,7 @@ class RemoteAccessManager @Inject constructor(
         localProxy = null
         _webViewProxyAddress.value = null
         _status.value = RemoteAccessStatus()
+        _peers.value = emptyList()
     }
 
     /** Removes the device from the network. */
@@ -135,6 +188,7 @@ class RemoteAccessManager @Inject constructor(
         localProxy = null
         _webViewProxyAddress.value = null
         _status.value = RemoteAccessStatus()
+        _peers.value = emptyList()
     }
 
     /** Re-reads the node state once, for example when the settings screen resumes. */
