@@ -22,9 +22,15 @@ android {
         }
     }
 
+    // Fork builds must not collide with the F-Droid (`minimal`) or Play (`full`) packages, which
+    // share the upstream application id.
+    productFlavors {
+        getByName("minimal") { applicationIdSuffix = ".minimal.fork" }
+        getByName("full") { applicationIdSuffix = ".fork" }
+    }
+
     buildTypes {
         debug {
-            // Required for HWASan wrap.sh to be included uncompressed in the APK
             // See https://developer.android.com/ndk/guides/hwasan
             packaging {
                 jniLibs {
