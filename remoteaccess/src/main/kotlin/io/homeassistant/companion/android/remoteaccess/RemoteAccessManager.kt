@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
+import android.provider.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.homeassistant.companion.android.remoteaccess.proxy.LocalProxy
 import io.homeassistant.companion.android.remoteaccess.proxy.RemoteAccessAuthenticator
@@ -96,11 +98,29 @@ class RemoteAccessManager @Inject constructor(
     /** The device name to use on the overlay network, empty until the user names it. */
     val hostname: StateFlow<String> = _hostname.asStateFlow()
 
+    /**
+     * The name to use when the user has not set one: the name the phone shows for itself, reduced
+     * to the single DNS label a tailnet needs, so the device is recognisable instead of a name
+     * generated from the app process.
+     */
+    val defaultHostname: String by lazy {
+        // "device_name" is what the user set in Android's settings. It needs API 25 and minSdk is
+        // 24; on 24 the row is simply absent, so this falls through to the model.
+        val deviceName = runCatching {
+            Settings.Global.getString(context.contentResolver, "device_name")
+        }.getOrNull().orEmpty().ifBlank { Build.MODEL }
+        deviceName.lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(63)
+            .ifBlank { "home-assistant" }
+    }
+
+    /** The name to start the node with: the one the user chose, else [defaultHostname]. */
+    private fun nodeName(): String = _hostname.value.ifBlank { defaultHostname }
+
     /** Turns remote access on or off and remembers the choice across launches. */
     fun setEnabled(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
         _enabled.value = enabled
-        if (enabled) connect(_hostname.value, authKey) else disconnect()
+        if (enabled) connect(nodeName(), authKey) else disconnect()
     }
 
     /** Remembers the device name to use the next time the node starts. */
@@ -121,7 +141,7 @@ class RemoteAccessManager @Inject constructor(
         stopPolling()
         scope.launch {
             node.stop()
-            node.start(stateDir().absolutePath, _hostname.value, key, NetworkInterfaces.describe())
+            node.start(stateDir().absolutePath, nodeName(), key, NetworkInterfaces.describe())
             updateProxy()
             startPolling()
         }
@@ -129,14 +149,14 @@ class RemoteAccessManager @Inject constructor(
 
     /** Brings the node up on launch when the user left remote access on. */
     fun autoConnect() {
-        if (_enabled.value) connect(_hostname.value, authKey)
+        if (_enabled.value) connect(nodeName(), authKey)
     }
 
     /** Brings the node up. [authKey] may be empty for an interactive sign-in. */
     fun connect(hostname: String, authKey: String = "") {
         if (pollJob != null) return
         scope.launch {
-            node.start(stateDir().absolutePath, hostname, authKey, NetworkInterfaces.describe())
+            node.start(stateDir().absolutePath, hostname.ifBlank { defaultHostname }, authKey, NetworkInterfaces.describe())
             updateProxy()
         }
         startPolling()

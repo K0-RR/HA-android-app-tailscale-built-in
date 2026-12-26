@@ -22,6 +22,9 @@ internal class RemoteAccessViewModel @Inject constructor(
     /** The device name on the overlay network. */
     val hostname: StateFlow<String> = manager.hostname
 
+    /** The name the node uses when the user has not set one. */
+    val defaultHostname: String = manager.defaultHostname
+
     /** The current node state. */
     val status: StateFlow<RemoteAccessStatus> = manager.status
 

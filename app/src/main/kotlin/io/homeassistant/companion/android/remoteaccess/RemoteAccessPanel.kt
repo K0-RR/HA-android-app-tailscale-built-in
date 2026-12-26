@@ -7,7 +7,6 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -20,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -32,7 +30,6 @@ import io.homeassistant.companion.android.common.R as commonR
 import io.homeassistant.companion.android.common.compose.composable.ButtonVariant
 import io.homeassistant.companion.android.common.compose.composable.HAAccentButton
 import io.homeassistant.companion.android.common.compose.composable.HAPlainButton
-import io.homeassistant.companion.android.common.compose.composable.HASwitch
 import io.homeassistant.companion.android.common.compose.composable.HATextField
 import io.homeassistant.companion.android.common.compose.theme.HADimens
 import io.homeassistant.companion.android.common.compose.theme.HATextStyle
@@ -81,28 +78,34 @@ internal fun RemoteAccessPanel(
             style = HATextStyle.BodyMedium,
             color = LocalHAColorScheme.current.colorOnNeutralNormal,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(commonR.string.remote_access),
-                style = HATextStyle.Body,
-                modifier = Modifier.weight(1f),
+
+        // One action rather than a switch to hunt for: connecting is what the user came here to do,
+        // and the label says which network it joins.
+        if (enabled) {
+            HAPlainButton(
+                text = stringResource(commonR.string.remote_access_disconnect),
+                onClick = { viewModel.setEnabled(false) },
+                modifier = Modifier.fillMaxWidth(),
             )
-            HASwitch(checked = enabled, onCheckedChange = viewModel::setEnabled)
+        } else {
+            HAAccentButton(
+                text = stringResource(commonR.string.remote_access_use),
+                onClick = { viewModel.setEnabled(true) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
+        HATextField(
+            value = hostname,
+            onValueChange = viewModel::setHostname,
+            label = { Text(stringResource(commonR.string.remote_access_hostname)) },
+            placeholder = { Text(viewModel.defaultHostname) },
+            // This is a hostname: autocorrect happily rewrites it into something else.
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+            maxLines = 1,
+        )
+
         if (enabled) {
-            HATextField(
-                value = hostname,
-                onValueChange = viewModel::setHostname,
-                label = { Text(stringResource(commonR.string.remote_access_hostname)) },
-                placeholder = { Text(stringResource(commonR.string.remote_access_hostname_default)) },
-                // This is a hostname: autocorrect happily rewrites it into something else.
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                maxLines = 1,
-            )
             Text(
                 text = stateText(status),
                 style = HATextStyle.BodyMedium,
@@ -163,13 +166,18 @@ internal fun RemoteAccessPanel(
             if (peers.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(HADimens.SPACE1)) {
                     Text(
-                        text = stringResource(commonR.string.remote_access_peers),
+                        // Device names repeat between networks, so the network is named here.
+                        text = status.network?.let { stringResource(commonR.string.remote_access_peers, it) }
+                            ?: stringResource(commonR.string.remote_access_peers_unknown),
                         style = HATextStyle.BodyMedium,
                         color = LocalHAColorScheme.current.colorOnNeutralNormal,
                     )
                     peers.forEach { peer ->
                         HAPlainButton(
-                            text = peer.displayName,
+                            text = peerLabel(peer),
+                            // Almost always the server is the Linux machine; the rest stay visible
+                            // but dimmed so they are not picked by mistake.
+                            enabled = serverUrl(peer) != null && isServerCandidate(peer),
                             onClick = {
                                 val url = serverUrl(peer) ?: return@HAPlainButton
                                 if (onUseAddress != null) onUseAddress(url) else context.copyAddress(url)
@@ -201,8 +209,18 @@ private fun address(status: RemoteAccessStatus): String? = status.dnsName ?: sta
 private fun serverUrl(peer: RemoteAccessPeer): String? =
     if (peer.online) peer.reachableName?.let { "http://$it:$DEFAULT_SERVER_PORT" } else null
 
-private fun Context.copyAddress(address: String) {
-    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(address, address))
+/** The device name plus its type, so an entry says what the machine is. */
+private fun peerLabel(peer: RemoteAccessPeer): String =
+    listOfNotNull(
+        peer.displayName.ifEmpty { null },
+        peer.os?.takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() },
+    ).joinToString(" · ")
+
+/** Home Assistant itself runs on Linux; a device we know nothing about is not held against. */
+private fun isServerCandidate(peer: RemoteAccessPeer): Boolean =
+    peer.os.isNullOrEmpty() || peer.os.equals("linux", ignoreCase = true)
+
+private fun Context.copyAddress(address: String) {    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(address, address))
     Toast.makeText(this, getString(commonR.string.remote_access_address_copied, address), Toast.LENGTH_SHORT).show()
 }
 

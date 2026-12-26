@@ -32,6 +32,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.timoptr.mdiicons.Mdi
 import io.github.timoptr.mdiicons.generated.Close
@@ -49,6 +50,7 @@ import io.homeassistant.companion.android.common.compose.theme.HATextStyle
 import io.homeassistant.companion.android.common.compose.theme.HAThemeForPreview
 import io.homeassistant.companion.android.common.compose.theme.LocalHAColorScheme
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessPanel
+import io.homeassistant.companion.android.remoteaccess.RemoteAccessViewModel
 import io.homeassistant.companion.android.util.compose.HAPreviews
 import java.net.URL
 import kotlin.time.Duration.Companion.milliseconds
@@ -67,6 +69,7 @@ internal fun ManualServerScreen(
 ) {
     val serverUrl by viewModel.serverUrlFlow.collectAsStateWithLifecycle()
     val isServerUrlValid by viewModel.isServerUrlValidFlow.collectAsStateWithLifecycle()
+    val remoteAccessViewModel: RemoteAccessViewModel = hiltViewModel()
     var showRemoteAccess by remember { mutableStateOf(false) }
 
     ManualServerScreen(
@@ -78,7 +81,12 @@ internal fun ManualServerScreen(
         onBackClick = onBackClick,
         serverUrl = serverUrl,
         onServerUrlChange = viewModel::onServerUrlChange,
-        onRemoteAccessClick = { showRemoteAccess = true },
+        onRemoteAccessClick = {
+            // Connecting is what the button says it does; making the user find a switch inside
+            // the sheet after tapping "connect" is a needless extra step.
+            remoteAccessViewModel.setEnabled(true)
+            showRemoteAccess = true
+        },
         isServerUrlValid = isServerUrlValid,
         modifier = modifier,
     )
