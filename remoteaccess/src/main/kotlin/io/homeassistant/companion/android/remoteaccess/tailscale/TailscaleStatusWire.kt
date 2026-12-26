@@ -28,7 +28,8 @@ internal data class TailscaleStatusWire(
         },
         authUrl = authUrl.ifEmptyOrNull(),
         addresses = ips,
-        dnsName = dnsName.ifEmptyOrNull(),
+        // Tailscale reports fully qualified names with a trailing dot; nobody types that.
+        dnsName = dnsName.ifEmptyOrNull()?.trimEnd('.'),
         network = tailnet.ifEmptyOrNull(),
         loginName = loginName.ifEmptyOrNull(),
         error = error.ifEmptyOrNull(),
