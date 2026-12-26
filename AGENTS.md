@@ -143,9 +143,9 @@ specific to this fork and are what keeps it rebasable.
 
 - `.github/workflows/build-tailnet-apk.yml` runs on push to `tailscale`/`netbird`, on a daily schedule,
   and manually. It rebases the branch onto upstream `main`, builds the native AAR when `native/` is
-  present, builds the chosen APK, uploads artifacts, and force-pushes the rebased branch
-  (`--force-with-lease`) only when the build succeeds. On a rebase conflict it aborts, pushes nothing,
-  and fails the run so the conflict is visible.
+  present, builds the chosen APK, uploads artifacts, publishes a rolling `<branch>-latest` release, and
+  force-pushes the rebased branch (`--force-with-lease`) only when the build succeeds. On a rebase
+  conflict it aborts, pushes nothing, and fails the run so the conflict is visible.
 - It is the fork's only workflow. Upstream's workflows (PR checks, E2E, nightly knowledge/stale jobs,
   release, CodeQL) either cannot run here or would spend the fork's minutes on work it never asked
   for, so they and the composite actions only they used were deleted. Keep it that way: a rebase that
