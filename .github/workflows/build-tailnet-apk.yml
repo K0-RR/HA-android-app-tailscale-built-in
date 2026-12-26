@@ -82,7 +82,44 @@ jobs:
         if: hashFiles('native/**/go.mod') != ''
         run: bash native/build-aar.sh
 
-      - uses: ./.github/actions/generate-dummy-keystore
+      # Signing. Android refuses to install an APK signed with a different key than the one
+      # already on the device, so a stable keystore is what makes "install over the previous
+      # build" work. Provide it as repo secrets: KEYSTORE_BASE64 (`base64 -w0 your.jks`),
+      # KEYSTORE_PASSWORD and KEYSTORE_ALIAS_PASSWORD, plus an optional vars.KEYSTORE_ALIAS
+      # (default "release"). Without KEYSTORE_BASE64 the fallback below mints a throwaway key
+      # on every run, so those APKs have to be uninstalled before they can be installed.
+      - name: Set up release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/release.keystore"
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+            store_password='${{ secrets.KEYSTORE_PASSWORD }}'
+            alias_name='${{ vars.KEYSTORE_ALIAS || 'release' }}'
+            alias_password='${{ secrets.KEYSTORE_ALIAS_PASSWORD }}'
+          else
+            echo "::warning::KEYSTORE_BASE64 is not set, so this APK is signed with a throwaway key and can only be installed after uninstalling the previous build."
+            store_password=android
+            alias_name=androiddebugkey
+            alias_password=android
+            keytool -genkeypair -v \
+              -alias "$alias_name" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -keystore "$keystore" \
+              -dname "CN=Android CI dummy, O=Android, C=FR" \
+              -storepass "$store_password" \
+              -keypass "$alias_password"
+          fi
+          {
+            echo "KEYSTORE_PATH=$keystore"
+            echo "KEYSTORE_PASSWORD=$store_password"
+            echo "KEYSTORE_ALIAS=$alias_name"
+            echo "KEYSTORE_ALIAS_PASSWORD=$alias_password"
+          } >> "$GITHUB_ENV"
 
       - name: Build APK
         run: |
@@ -123,4 +160,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse HEAD)" \
             --title "${{ github.ref_name }} — embedded overlay network" \
-            --notes "Built by [run ${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) from the \`${{ github.ref_name }}\` branch. Signed with the CI dummy keystore: uninstall any existing copy before installing."
+            --notes "Built by [run ${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) from the \`${{ github.ref_name }}\` branch."
