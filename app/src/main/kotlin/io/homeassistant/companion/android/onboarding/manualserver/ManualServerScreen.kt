@@ -38,12 +38,16 @@ import io.github.timoptr.mdiicons.rememberImageVector
 import io.homeassistant.companion.android.R
 import io.homeassistant.companion.android.common.R as commonR
 import io.homeassistant.companion.android.common.compose.composable.HAAccentButton
+import io.homeassistant.companion.android.common.compose.composable.HAModalBottomSheet
+import io.homeassistant.companion.android.common.compose.composable.HAPlainButton
 import io.homeassistant.companion.android.common.compose.composable.HATextField
 import io.homeassistant.companion.android.common.compose.composable.HATopBar
+import io.homeassistant.companion.android.common.compose.composable.rememberHAModalBottomSheetState
 import io.homeassistant.companion.android.common.compose.theme.HADimens
 import io.homeassistant.companion.android.common.compose.theme.HATextStyle
 import io.homeassistant.companion.android.common.compose.theme.HAThemeForPreview
 import io.homeassistant.companion.android.common.compose.theme.LocalHAColorScheme
+import io.homeassistant.companion.android.remoteaccess.RemoteAccessPanel
 import io.homeassistant.companion.android.util.compose.HAPreviews
 import java.net.URL
 import kotlin.time.Duration.Companion.milliseconds
@@ -61,6 +65,7 @@ internal fun ManualServerScreen(
 ) {
     val serverUrl by viewModel.serverUrlFlow.collectAsStateWithLifecycle()
     val isServerUrlValid by viewModel.isServerUrlValidFlow.collectAsStateWithLifecycle()
+    var showRemoteAccess by remember { mutableStateOf(false) }
 
     ManualServerScreen(
         onConnectClick = {
@@ -71,9 +76,19 @@ internal fun ManualServerScreen(
         onBackClick = onBackClick,
         serverUrl = serverUrl,
         onServerUrlChange = viewModel::onServerUrlChange,
+        onRemoteAccessClick = { showRemoteAccess = true },
         isServerUrlValid = isServerUrlValid,
         modifier = modifier,
     )
+
+    if (showRemoteAccess) {
+        HAModalBottomSheet(
+            bottomSheetState = rememberHAModalBottomSheetState(skipPartiallyExpanded = true),
+            onDismissRequest = { showRemoteAccess = false },
+        ) {
+            RemoteAccessPanel()
+        }
+    }
 }
 
 @Composable
@@ -82,6 +97,7 @@ internal fun ManualServerScreen(
     onBackClick: () -> Unit,
     onConnectClick: () -> Unit,
     onHelpClick: suspend () -> Unit,
+    onRemoteAccessClick: () -> Unit,
     onServerUrlChange: (String) -> Unit,
     serverUrl: String,
     modifier: Modifier = Modifier,
@@ -95,6 +111,7 @@ internal fun ManualServerScreen(
             onConnectClick = onConnectClick,
             serverUrl = serverUrl,
             onServerUrlChange = onServerUrlChange,
+            onRemoteAccessClick = onRemoteAccessClick,
             isServerUrlValid = isServerUrlValid,
             modifier = Modifier
                 .padding(contentPadding),
@@ -106,6 +123,7 @@ internal fun ManualServerScreen(
 private fun ManualServerContent(
     isServerUrlValid: Boolean,
     onConnectClick: () -> Unit,
+    onRemoteAccessClick: () -> Unit,
     onServerUrlChange: (String) -> Unit,
     serverUrl: String,
     modifier: Modifier = Modifier,
@@ -135,6 +153,15 @@ private fun ManualServerContent(
             onServerUrlChange = onServerUrlChange,
             isServerUrlValid = isServerUrlValid,
             onConnectClick = onConnectClick,
+        )
+
+        // A server that is not on the local network can only be reached once the node is up, so
+        // setting it up has to be possible here and not only in settings, which a first-time user
+        // cannot reach before finishing onboarding.
+        HAPlainButton(
+            text = stringResource(commonR.string.remote_access_use),
+            onClick = onRemoteAccessClick,
+            modifier = Modifier.fillMaxWidth(),
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -234,6 +261,7 @@ private fun ManualServerScreenPreview() {
             onConnectClick = {},
             onHelpClick = {},
             onBackClick = {},
+            onRemoteAccessClick = {},
             serverUrl = "hello",
             onServerUrlChange = {},
             isServerUrlValid = true,

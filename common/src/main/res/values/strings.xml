@@ -1602,6 +1602,7 @@
     <string name="hidden_entity">Hidden entity</string>
     <string name="remote_access">Remote access</string>
     <string name="remote_access_summary">Reach this server over a private network without a VPN app</string>
+    <string name="remote_access_use">Connect through a private network</string>
     <string name="remote_access_hostname">Node name</string>
     <string name="remote_access_hostname_default">Not set</string>
     <string name="remote_access_status">Status</string>

@@ -74,26 +74,33 @@ class RemoteAccessManager @Inject constructor(
         registerNetworkCallback()
     }
 
-    /** Whether the user has asked for remote access; used to bring the node up on launch. */
-    val isEnabled: Boolean get() = preferences.getBoolean(KEY_ENABLED, false)
+    private val _enabled = MutableStateFlow(preferences.getBoolean(KEY_ENABLED, false))
 
-    /** The device name on the overlay network. */
-    val hostname: String get() = preferences.getString(KEY_HOSTNAME, "")?.trim().orEmpty()
+    /** Whether the user has asked for remote access; used to bring the node up on launch. */
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    private val _hostname = MutableStateFlow(preferences.getString(KEY_HOSTNAME, "").orEmpty().trim())
+
+    /** The device name to use on the overlay network, empty until the user names it. */
+    val hostname: StateFlow<String> = _hostname.asStateFlow()
 
     /** Turns remote access on or off and remembers the choice across launches. */
     fun setEnabled(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
-        if (enabled) connect(hostname) else disconnect()
+        _enabled.value = enabled
+        if (enabled) connect(_hostname.value) else disconnect()
     }
 
     /** Remembers the device name to use the next time the node starts. */
     fun setHostname(hostname: String) {
-        preferences.edit().putString(KEY_HOSTNAME, hostname.trim()).apply()
+        val name = hostname.trim()
+        preferences.edit().putString(KEY_HOSTNAME, name).apply()
+        _hostname.value = name
     }
 
     /** Brings the node up on launch when the user left remote access on. */
     fun autoConnect() {
-        if (isEnabled) connect(hostname)
+        if (_enabled.value) connect(_hostname.value)
     }
 
     /** Brings the node up. [authKey] may be empty for an interactive sign-in. */

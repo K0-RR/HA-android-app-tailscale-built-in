@@ -1,0 +1,36 @@
+package io.homeassistant.companion.android.remoteaccess
+
+import androidx.lifecycle.ViewModel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Gives the remote access panel a lifecycle-scoped view of [RemoteAccessManager].
+ *
+ * Everything the panel shows lives in the manager, which is a singleton: the panel is shown from
+ * settings and from onboarding, and the node keeps running while neither is on screen.
+ */
+@HiltViewModel
+internal class RemoteAccessViewModel @Inject constructor(
+    private val manager: RemoteAccessManager,
+) : ViewModel() {
+
+    /** Whether the user has asked for remote access. */
+    val enabled: StateFlow<Boolean> = manager.enabled
+
+    /** The device name on the overlay network. */
+    val hostname: StateFlow<String> = manager.hostname
+
+    /** The current node state. */
+    val status: StateFlow<RemoteAccessStatus> = manager.status
+
+    /** Turns remote access on or off, remembering the choice. */
+    fun setEnabled(enabled: Boolean) = manager.setEnabled(enabled)
+
+    /** Remembers the device name to use the next time the node starts. */
+    fun setHostname(hostname: String) = manager.setHostname(hostname)
+
+    /** Removes this device from the overlay network. */
+    fun logout() = manager.logout()
+}
