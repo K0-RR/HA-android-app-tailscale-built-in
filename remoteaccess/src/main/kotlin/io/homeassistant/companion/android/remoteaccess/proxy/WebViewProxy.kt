@@ -15,10 +15,30 @@ object WebViewProxy {
 
     private const val SCHEME = "http://"
 
-    /** Sends every request from the app's WebViews through the node at [address] (`host:port`). */
+    /**
+     * Local destinations stay direct. The node dials every request it is handed, so a LAN address
+     * reaching it would have to be resolved by the node instead of the phone and would fail —
+     * which would break the app at home, where the server is on the local network.
+     */
+    private val LOCAL_RULES = listOf(
+        "localhost",
+        "127.0.0.1",
+        "[::1]",
+        "*.local",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+    )
+
+    /** Sends the app's WebViews through the node at [address] (`host:port`), local hosts excepted. */
     fun apply(webView: WebView, address: String) {
+        val config = ProxyConfig.Builder()
+            .addProxyRule(SCHEME + address)
+            .bypassSimpleHostnames()
+        LOCAL_RULES.forEach { config.addBypassRule(it) }
         ProxyController.getInstance().setProxyOverride(
-            ProxyConfig.Builder().addProxyRule(SCHEME + address).build(),
+            config.build(),
             ContextCompat.getMainExecutor(webView.context),
         ) {}
     }
