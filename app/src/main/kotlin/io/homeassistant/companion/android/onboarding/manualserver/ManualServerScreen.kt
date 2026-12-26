@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -55,6 +56,7 @@ import kotlinx.coroutines.delay
 
 private val delayBeforeError = 500.milliseconds
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ManualServerScreen(
     onBackClick: () -> Unit,
@@ -86,7 +88,12 @@ internal fun ManualServerScreen(
             bottomSheetState = rememberHAModalBottomSheetState(skipPartiallyExpanded = true),
             onDismissRequest = { showRemoteAccess = false },
         ) {
-            RemoteAccessPanel()
+            RemoteAccessPanel(
+                onUseAddress = { address ->
+                    viewModel.onServerUrlChange(address)
+                    showRemoteAccess = false
+                },
+            )
         }
     }
 }
