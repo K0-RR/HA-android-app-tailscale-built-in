@@ -52,6 +52,7 @@ gomobile bind \
   -ldflags="-s -w -checklinkname=0" \
   -trimpath \
   -o "$OUT" \
-  ./tailscale
+  ./tailscale \
+  ./netbird
 
 echo "==> wrote $OUT ($(du -h "$OUT" | cut -f1))"
