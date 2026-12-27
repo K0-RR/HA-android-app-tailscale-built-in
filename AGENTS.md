@@ -149,7 +149,7 @@ specific to this fork and are what keeps it rebasable.
 
 ## Build and sync automation
 
-- `.github/workflows/build-tailnet-apk.yml` runs on push to `tailscale`/`netbird`, on a daily schedule,
+- `.github/workflows/build-tailnet-apk.yml` runs on push to `tailscale`/`netbird`/`ts+nb-combined`, on a daily schedule,
   and manually. It rebases the branch onto upstream `main`, builds the native AAR when `native/` is
   present, builds the chosen APK, uploads artifacts, publishes a rolling `<branch>-latest` release, and
   force-pushes the rebased branch (`--force-with-lease`) only when the build succeeds. On a rebase

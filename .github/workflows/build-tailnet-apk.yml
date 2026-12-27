@@ -9,6 +9,9 @@ on: # yamllint disable-line rule:truthy
     branches:
       - tailscale
       - netbird
+      # The + is a filter metacharacter ("one or more of the previous character"), so the
+      # literal branch name has to be escaped or the pattern never matches it.
+      - 'ts\+nb-combined'
   schedule:
     - cron: "37 4 * * *" # daily poll: upstream cannot trigger us directly
   workflow_dispatch:

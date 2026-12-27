@@ -10,4 +10,7 @@ package io.homeassistant.companion.android.remoteaccess
  */
 enum class RemoteAccessProvider(val displayName: String, val dnsSuffixes: List<String>) {
     TAILSCALE(displayName = "Tailscale", dnsSuffixes = listOf(".ts.net")),
+    // NetBird peers reached by IP are covered by the 100.64.0.0/10 rule; the cloud suffix only
+    // helps when MagicDNS is available.
+    NETBIRD(displayName = "NetBird", dnsSuffixes = listOf(".netbird.cloud")),
 }
