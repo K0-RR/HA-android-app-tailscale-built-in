@@ -75,8 +75,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: hashFiles('native/**/go.mod') != ''
         with:
-          go-version-file: native/tsnet/go.mod
-          cache-dependency-path: native/tsnet/go.sum
+          go-version-file: native/overlay/go.mod
+          cache-dependency-path: native/overlay/go.sum
 
       - name: Build native overlay-network AAR
         if: hashFiles('native/**/go.mod') != ''

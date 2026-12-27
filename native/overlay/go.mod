@@ -1,4 +1,4 @@
-module tailnet
+module overlay
 
 go 1.27.5
 

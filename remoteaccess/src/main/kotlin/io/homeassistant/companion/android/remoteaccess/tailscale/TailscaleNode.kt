@@ -6,7 +6,6 @@ import io.homeassistant.companion.android.remoteaccess.RemoteAccessPeerWire
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessProvider
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessStatus
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessStatusWire
-import io.homeassistant.companion.android.remoteaccess.tailscale.tailnet.Tailnet
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.builtins.ListSerializer
@@ -14,10 +13,10 @@ import kotlinx.serialization.json.Json
 import timber.log.Timber
 
 /**
- * [EmbeddedNode] backed by the embedded tsnet bridge (`libs/tsnet.aar`).
+ * [EmbeddedNode] backed by the embedded Tailscale bridge (`libs/overlay.aar`).
  *
  * The bridge holds a single node per process, so this is a singleton and every method talks to
- * that one node through [Tailnet]. A failing call is logged and left to surface in [status],
+ * that one node through [Tailscale]. A failing call is logged and left to surface in [status],
  * which carries the bridge's own error, rather than thrown at the caller.
  */
 @Singleton
@@ -29,36 +28,36 @@ internal class TailscaleNode @Inject constructor() : EmbeddedNode {
 
     override fun start(stateDir: String, hostname: String, authKey: String, interfaces: String) {
         ignoringFailure("Tailscale node failed to start") {
-            Tailnet.start(stateDir, hostname, authKey, interfaces)
+            Tailscale.start(stateDir, hostname, authKey, interfaces)
         }
     }
 
     override fun stop() {
-        ignoringFailure("Tailscale node failed to stop") { Tailnet.stop() }
+        ignoringFailure("Tailscale node failed to stop") { Tailscale.stop() }
     }
 
     override fun logout() {
-        ignoringFailure("Tailscale node failed to log out") { Tailnet.logout() }
+        ignoringFailure("Tailscale node failed to log out") { Tailscale.logout() }
     }
 
     override fun setInterfaces(interfaces: String) {
-        ignoringFailure("Tailscale node rejected its interfaces") { Tailnet.setInterfaces(interfaces) }
+        ignoringFailure("Tailscale node rejected its interfaces") { Tailscale.setInterfaces(interfaces) }
     }
 
-    override fun proxyAddress(): String = runCatching { Tailnet.proxyAddr() }.getOrDefault("")
+    override fun proxyAddress(): String = runCatching { Tailscale.proxyAddr() }.getOrDefault("")
 
-    override fun proxyUsername(): String = runCatching { Tailnet.proxyUser() }.getOrDefault("")
+    override fun proxyUsername(): String = runCatching { Tailscale.proxyUser() }.getOrDefault("")
 
-    override fun proxyPassword(): String = runCatching { Tailnet.proxyPassword() }.getOrDefault("")
+    override fun proxyPassword(): String = runCatching { Tailscale.proxyPassword() }.getOrDefault("")
 
     override fun webViewProxyAddress(): String =
-        runCatching { Tailnet.webViewProxyAddr() }.getOrDefault("")
+        runCatching { Tailscale.webViewProxyAddr() }.getOrDefault("")
 
     override fun status(): RemoteAccessStatus =
-        json.decodeFromString(RemoteAccessStatusWire.serializer(), Tailnet.statusJSON()).toStatus()
+        json.decodeFromString(RemoteAccessStatusWire.serializer(), Tailscale.statusJSON()).toStatus()
 
     override fun peers(): List<RemoteAccessPeer> =
-        json.decodeFromString(ListSerializer(RemoteAccessPeerWire.serializer()), Tailnet.peersJSON())
+        json.decodeFromString(ListSerializer(RemoteAccessPeerWire.serializer()), Tailscale.peersJSON())
             .map { it.toPeer() }
 
     /**

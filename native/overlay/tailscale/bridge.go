@@ -18,7 +18,7 @@
 //
 // Android denies apps the netlink socket that Go's net.Interfaces uses, so the
 // device's interface list is handed in from java.net.NetworkInterface instead.
-package tailnet
+package tailscale
 
 import (
 	"context"

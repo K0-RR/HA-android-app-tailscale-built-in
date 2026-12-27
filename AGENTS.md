@@ -138,9 +138,12 @@ specific to this fork and are what keeps it rebasable.
   credentials. That traffic goes through a second, **unauthenticated** loopback HTTP proxy, scoped by
   binding to `127.0.0.1`, by dialing only through the node, and by existing only while the user has
   remote access switched on. Keep that scope when changing the proxy.
-- `native/tsnet/`: the Go bridge built on `tailscale.com/tsnet` (userspace netstack via gVisor, so **no
-  `VpnService`**), compiled to an AAR by `native/build-aar.sh` with `gomobile`. Built in CI and locally,
-  never committed. NetBird gets `native/netbird/`.
+- `native/overlay/`: the Go bridges, compiled into one AAR by `native/build-aar.sh` with `gomobile`.
+  Every provider must be bound in the same `gomobile bind` call: gomobile always names the native
+  library `libgojni.so` and ships the same `go.*` classes, so two AARs cannot coexist in one APK.
+  `native/overlay/tailscale/` wraps `tailscale.com/tsnet` (userspace netstack via gVisor, so **no
+  `VpnService`**); NetBird (on `ts+nb-combined`) lives in `native/overlay/netbird/`. Built in CI and
+  locally, never committed.
 - `:app`: thin hooks only — a DI binding, settings/onboarding entry, and reachability — additive and
   minimal.
 

@@ -12,5 +12,5 @@ dependencies {
     implementation(libs.webkit)
 
     // The userspace overlay-network node, built by native/build-aar.sh. Never committed.
-    implementation(files("libs/tsnet.aar"))
+    implementation(files("libs/overlay.aar"))
 }
