@@ -30,8 +30,22 @@ class RemoteAccessProxySelector(
     companion object {
         private val NO_PROXY = listOf(Proxy.NO_PROXY)
 
-        /** Whether [host] belongs to the network: it ends with one of [dnsSuffixes]. */
+        /**
+         * Whether [host] belongs to the network: it ends with one of [dnsSuffixes], or it is a
+         * literal address in 100.64.0.0/10, the shared address space every overlay network hands
+         * out. Addresses are matched too because MagicDNS does not exist for every provider.
+         */
         fun isTunnelled(host: String, dnsSuffixes: List<String>): Boolean =
-            dnsSuffixes.any { host.endsWith(it, ignoreCase = true) }
+            isOverlayAddress(host) || dnsSuffixes.any { host.endsWith(it, ignoreCase = true) }
+
+        private fun isOverlayAddress(host: String): Boolean {
+            val octets = host.split('.')
+            if (octets.size != 4) return false
+            val numbers = octets.map { octet ->
+                if (octet.isEmpty() || octet.length > 3 || !octet.all { it in '0'..'9' }) return false
+                octet.toInt()
+            }
+            return numbers.none { it > 255 } && numbers[0] == 100 && numbers[1] in 64..127
+        }
     }
 }

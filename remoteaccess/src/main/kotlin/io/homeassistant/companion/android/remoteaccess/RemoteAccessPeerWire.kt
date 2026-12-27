@@ -1,11 +1,10 @@
-package io.homeassistant.companion.android.remoteaccess.tailscale
+package io.homeassistant.companion.android.remoteaccess
 
-import io.homeassistant.companion.android.remoteaccess.RemoteAccessPeer
 import kotlinx.serialization.Serializable
 
 /** One entry of the JSON array the bridge's `peersJSON` returns. */
 @Serializable
-internal data class TailscalePeerWire(
+internal data class RemoteAccessPeerWire(
     val hostName: String = "",
     val dnsName: String? = null,
     val ip: String? = null,

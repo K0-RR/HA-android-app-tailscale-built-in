@@ -4,6 +4,7 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoSet
 import io.homeassistant.companion.android.remoteaccess.EmbeddedNode
 import io.homeassistant.companion.android.remoteaccess.tailscale.TailscaleNode
 
@@ -11,5 +12,6 @@ import io.homeassistant.companion.android.remoteaccess.tailscale.TailscaleNode
 @InstallIn(SingletonComponent::class)
 internal interface RemoteAccessModule {
     @Binds
-    fun bindEmbeddedNode(node: TailscaleNode): EmbeddedNode
+    @IntoSet
+    fun bindTailscaleNode(node: TailscaleNode): EmbeddedNode
 }

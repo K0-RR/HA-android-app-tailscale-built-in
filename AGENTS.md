@@ -99,6 +99,9 @@ specific to this fork and are what keeps it rebasable.
 - `main` mirrors upstream. Never commit to it; it exists for fast-forwarding and diffing only.
 - `tailscale` is the working branch (the fork's default). It is upstream `main` plus a small stack of
   human-readable commits.
+- `ts+nb-combined` is an overlay branch on top of `tailscale` that adds the NetBird provider so
+  onboarding can offer both networks. It carries only provider-specific additions: shared fixes and
+  improvements land on `tailscale` first, then the overlay is rebased onto `tailscale`.
 - `netbird` will be a sibling branch with the same shape and a different engine. Keep provider-specific
   code isolated so every other layer moves between branches unchanged.
 
@@ -127,7 +130,9 @@ specific to this fork and are what keeps it rebasable.
 
 - `:remoteaccess` (new Android library module): the provider-agnostic `EmbeddedNode` contract, the
   shared loopback-proxy and OkHttp plumbing, config, and reactive state. The Tailscale implementation
-  lives in `remoteaccess/tailscale/`; NetBird later in `remoteaccess/netbird/`.
+  lives in `remoteaccess/tailscale/`; NetBird (on `ts+nb-combined`) in `remoteaccess/netbird/`. The
+  provider-agnostic wire types and interface serializer live at the package root — new providers reuse
+  them rather than adding their own JSON shapes.
 - Reachability, and the one deliberate exception: the app's own HTTP stacks use the node's
   authenticated loopback SOCKS5 proxy, but the frontend runs in a WebView, which cannot send proxy
   credentials. That traffic goes through a second, **unauthenticated** loopback HTTP proxy, scoped by

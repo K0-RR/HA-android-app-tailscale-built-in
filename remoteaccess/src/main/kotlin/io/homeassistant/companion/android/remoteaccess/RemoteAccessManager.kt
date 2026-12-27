@@ -12,7 +12,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.homeassistant.companion.android.remoteaccess.proxy.LocalProxy
 import io.homeassistant.companion.android.remoteaccess.proxy.RemoteAccessAuthenticator
 import io.homeassistant.companion.android.remoteaccess.proxy.RemoteAccessProxySelector
-import io.homeassistant.companion.android.remoteaccess.tailscale.NetworkInterfaces
 import java.io.File
 import java.net.Authenticator
 import java.net.InetSocketAddress
@@ -35,12 +34,15 @@ import timber.log.Timber
 /**
  * Owns the [EmbeddedNode]'s lifecycle and exposes its state to the UI.
  *
- * Every call into the node blocks (it is a Go call), so they all run on [Dispatchers.IO] and the
- * UI only ever reads [status] and [localProxy].
+ * Every call into a node blocks (it is a Go call), so they all run on [Dispatchers.IO] and the
+ * UI only ever reads the flows and [localProxy]. The user picks one [RemoteAccessProvider]; only
+ * its node ever runs.
  */
 @Singleton
 class RemoteAccessManager @Inject constructor(
-    private val node: EmbeddedNode,
+    // Kotlin's Set is covariant, so without @JvmSuppressWildcards the generated Java signature
+    // asks for Set<? extends EmbeddedNode>, which Dagger's multibinding does not provide.
+    nodes: Set<@JvmSuppressWildcards EmbeddedNode>,
     @ApplicationContext private val context: Context,
 ) {
 
@@ -49,6 +51,20 @@ class RemoteAccessManager @Inject constructor(
     private val preferences: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private val nodesByProvider: Map<RemoteAccessProvider, EmbeddedNode> = nodes.associateBy { it.provider }
+
+    /** The networks this build can join, in a stable order for the chooser. */
+    val providers: List<RemoteAccessProvider> = nodesByProvider.keys.sortedBy { it.ordinal }
+
+    private val _provider = MutableStateFlow(
+        RemoteAccessProvider.entries.firstOrNull { it.name == preferences.getString(KEY_PROVIDER, null) }
+            ?.takeIf { it in nodesByProvider }
+            ?: providers.first(),
+    )
+
+    /** The overlay network the user chose; the node for it is the one that runs. */
+    val provider: StateFlow<RemoteAccessProvider> = _provider.asStateFlow()
+
     private val _status = MutableStateFlow(RemoteAccessStatus())
     val status: StateFlow<RemoteAccessStatus> = _status.asStateFlow()
 
@@ -56,9 +72,6 @@ class RemoteAccessManager @Inject constructor(
 
     /** Loopback proxy for the WebView to route through, or null when remote access is off. */
     val webViewProxyAddress: StateFlow<String?> = _webViewProxyAddress.asStateFlow()
-
-    /** The overlay network the node joins, for the UI to show. */
-    val provider: RemoteAccessProvider = node.provider
 
     /** The loopback proxies of the running node, or null while it is stopped. */
     @Volatile
@@ -83,7 +96,7 @@ class RemoteAccessManager @Inject constructor(
         // The app's own HTTP stacks resolve the JVM-wide ProxySelector (OkHttp defaults to it)
         // and answer the SOCKS challenge through the JVM-wide Authenticator. The selector reads
         // localProxy on every call, so installing it once is enough.
-        ProxySelector.setDefault(RemoteAccessProxySelector({ localProxy }, { provider.dnsSuffixes }))
+        ProxySelector.setDefault(RemoteAccessProxySelector({ localProxy }, { _provider.value.dnsSuffixes }))
         Authenticator.setDefault(RemoteAccessAuthenticator { localProxy })
         registerNetworkCallback()
     }
@@ -100,8 +113,8 @@ class RemoteAccessManager @Inject constructor(
 
     /**
      * The name to use when the user has not set one: the name the phone shows for itself, reduced
-     * to the single DNS label a tailnet needs, so the device is recognisable instead of a name
-     * generated from the app process.
+     * to the single DNS label an overlay network needs, so the device is recognisable instead of
+     * a name generated from the app process.
      */
     val defaultHostname: String by lazy {
         // "device_name" is what the user set in Android's settings. It needs API 25 and minSdk is
@@ -115,6 +128,29 @@ class RemoteAccessManager @Inject constructor(
 
     /** The name to start the node with: the one the user chose, else [defaultHostname]. */
     private fun nodeName(): String = _hostname.value.ifBlank { defaultHostname }
+
+    private fun node(): EmbeddedNode = nodesByProvider.getValue(_provider.value)
+
+    /**
+     * Switches to another overlay network, stopping the node that was running. The new node
+     * starts with the interactive flow (or its stored identity) so a key meant for the previous
+     * network is never sent to the new one.
+     */
+    fun selectProvider(provider: RemoteAccessProvider) {
+        if (provider == _provider.value || provider !in nodesByProvider) return
+        val previous = node()
+        val wasEnabled = _enabled.value
+        stopPolling()
+        localProxy = null
+        _webViewProxyAddress.value = null
+        _status.value = RemoteAccessStatus()
+        _peers.value = emptyList()
+        authKey = ""
+        scope.launch { previous.stop() }
+        preferences.edit().putString(KEY_PROVIDER, provider.name).apply()
+        _provider.value = provider
+        if (wasEnabled) connect(nodeName(), "")
+    }
 
     /** Turns remote access on or off and remembers the choice across launches. */
     fun setEnabled(enabled: Boolean) {
@@ -139,6 +175,7 @@ class RemoteAccessManager @Inject constructor(
         this.authKey = key
         if (key.isEmpty()) return
         stopPolling()
+        val node = node()
         scope.launch {
             node.stop()
             node.start(stateDir().absolutePath, nodeName(), key, NetworkInterfaces.describe())
@@ -155,8 +192,14 @@ class RemoteAccessManager @Inject constructor(
     /** Brings the node up. [authKey] may be empty for an interactive sign-in. */
     fun connect(hostname: String, authKey: String = "") {
         if (pollJob != null) return
+        val node = node()
         scope.launch {
-            node.start(stateDir().absolutePath, hostname.ifBlank { defaultHostname }, authKey, NetworkInterfaces.describe())
+            node.start(
+                stateDir().absolutePath,
+                hostname.ifBlank { defaultHostname },
+                authKey,
+                NetworkInterfaces.describe(),
+            )
             updateProxy()
         }
         startPolling()
@@ -182,6 +225,7 @@ class RemoteAccessManager @Inject constructor(
             _peers.value = emptyList()
             return
         }
+        val node = node()
         scope.launch {
             _peers.value = runCatching { node.peers() }
                 .getOrElse {
@@ -194,6 +238,7 @@ class RemoteAccessManager @Inject constructor(
     /** Stops the node but keeps its state, so [connect] resumes without a new sign-in. */
     fun disconnect() {
         stopPolling()
+        val node = node()
         scope.launch { node.stop() }
         localProxy = null
         _webViewProxyAddress.value = null
@@ -204,6 +249,7 @@ class RemoteAccessManager @Inject constructor(
     /** Removes the device from the network. */
     fun logout() {
         stopPolling()
+        val node = node()
         scope.launch { node.logout() }
         localProxy = null
         _webViewProxyAddress.value = null
@@ -218,6 +264,7 @@ class RemoteAccessManager @Inject constructor(
 
     /** Re-reads the device's interfaces, for example after a Wi-Fi to cellular switch. */
     fun onNetworkChanged() {
+        val node = node()
         scope.launch { node.setInterfaces(NetworkInterfaces.describe()) }
     }
 
@@ -245,7 +292,7 @@ class RemoteAccessManager @Inject constructor(
     }
 
     private fun publishStatus() {
-        val snapshot = runCatching { node.status() }
+        val snapshot = runCatching { node().status() }
             .getOrElse {
                 Timber.w(it, "Could not read the node status")
                 RemoteAccessStatus(state = RemoteAccessState.ERROR, error = it.message)
@@ -255,6 +302,7 @@ class RemoteAccessManager @Inject constructor(
     }
 
     private fun updateProxy() {
+        val node = node()
         val address = node.proxyAddress()
         val port = address.substringAfterLast(':', "").toIntOrNull()
         if (address.isEmpty() || port == null) {
@@ -276,6 +324,7 @@ class RemoteAccessManager @Inject constructor(
         private const val PREFS_NAME = "remoteaccess"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_HOSTNAME = "hostname"
+        private const val KEY_PROVIDER = "provider"
         private const val STATE_DIR = "remoteaccess"
         private const val POLL_INTERVAL_MS = 1_000L
     }

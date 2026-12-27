@@ -7,6 +7,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +55,7 @@ internal fun RemoteAccessPanel(
     onUseAddress: ((String) -> Unit)? = null,
     viewModel: RemoteAccessViewModel = hiltViewModel(),
 ) {
+    val provider by viewModel.provider.collectAsStateWithLifecycle()
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     val hostname by viewModel.hostname.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
@@ -79,6 +81,22 @@ internal fun RemoteAccessPanel(
             color = LocalHAColorScheme.current.colorOnNeutralNormal,
         )
 
+        if (viewModel.providers.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(HADimens.SPACE2),
+            ) {
+                viewModel.providers.forEach { option ->
+                    HAPlainButton(
+                        text = option.displayName,
+                        onClick = { viewModel.selectProvider(option) },
+                        variant = if (option == provider) ButtonVariant.PRIMARY else ButtonVariant.NEUTRAL,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
         // One action rather than a switch to hunt for: connecting is what the user came here to do,
         // and the label says which network it joins.
         if (enabled) {
@@ -89,7 +107,7 @@ internal fun RemoteAccessPanel(
             )
         } else {
             HAAccentButton(
-                text = stringResource(commonR.string.remote_access_use),
+                text = stringResource(commonR.string.remote_access_use, provider.displayName),
                 onClick = { viewModel.setEnabled(true) },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -124,8 +142,12 @@ internal fun RemoteAccessPanel(
             }
 
             // A key signs in without a browser, which is the only option on a device with no one to
-            // approve it. Tucked away, since the interactive flow is the one to reach for first.
-            if (showKeyField) {
+            // approve it. Tucked away, since the interactive flow is the one to reach for first —
+            // except on a network that has no browser sign-in at all (no auth URL), where the key
+            // is the only way in.
+            val keyFieldVisible = showKeyField ||
+                (status.state == RemoteAccessState.LOGIN_REQUIRED && status.authUrl == null)
+            if (keyFieldVisible) {
                 HATextField(
                     value = key,
                     onValueChange = { key = it },
@@ -220,7 +242,8 @@ private fun peerLabel(peer: RemoteAccessPeer): String =
 private fun isServerCandidate(peer: RemoteAccessPeer): Boolean =
     peer.os.isNullOrEmpty() || peer.os.equals("linux", ignoreCase = true)
 
-private fun Context.copyAddress(address: String) {    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(address, address))
+private fun Context.copyAddress(address: String) {
+    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(address, address))
     Toast.makeText(this, getString(commonR.string.remote_access_address_copied, address), Toast.LENGTH_SHORT).show()
 }
 

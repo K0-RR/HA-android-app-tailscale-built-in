@@ -16,6 +16,12 @@ internal class RemoteAccessViewModel @Inject constructor(
     private val manager: RemoteAccessManager,
 ) : ViewModel() {
 
+    /** The overlay network the user chose. */
+    val provider: StateFlow<RemoteAccessProvider> = manager.provider
+
+    /** The networks this build can join. */
+    val providers: List<RemoteAccessProvider> = manager.providers
+
     /** Whether the user has asked for remote access. */
     val enabled: StateFlow<Boolean> = manager.enabled
 
@@ -30,6 +36,9 @@ internal class RemoteAccessViewModel @Inject constructor(
 
     /** The devices the node can see. Empty until [refreshPeers] has run. */
     val peers: StateFlow<List<RemoteAccessPeer>> = manager.peers
+
+    /** Switches to another overlay network. */
+    fun selectProvider(provider: RemoteAccessProvider) = manager.selectProvider(provider)
 
     /** Turns remote access on or off, remembering the choice. */
     fun setEnabled(enabled: Boolean) = manager.setEnabled(enabled)

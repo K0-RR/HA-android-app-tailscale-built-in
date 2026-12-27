@@ -2,8 +2,10 @@ package io.homeassistant.companion.android.remoteaccess.tailscale
 
 import io.homeassistant.companion.android.remoteaccess.EmbeddedNode
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessPeer
+import io.homeassistant.companion.android.remoteaccess.RemoteAccessPeerWire
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessProvider
 import io.homeassistant.companion.android.remoteaccess.RemoteAccessStatus
+import io.homeassistant.companion.android.remoteaccess.RemoteAccessStatusWire
 import io.homeassistant.companion.android.remoteaccess.tailscale.tailnet.Tailnet
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -53,10 +55,10 @@ internal class TailscaleNode @Inject constructor() : EmbeddedNode {
         runCatching { Tailnet.webViewProxyAddr() }.getOrDefault("")
 
     override fun status(): RemoteAccessStatus =
-        json.decodeFromString(TailscaleStatusWire.serializer(), Tailnet.statusJSON()).toStatus()
+        json.decodeFromString(RemoteAccessStatusWire.serializer(), Tailnet.statusJSON()).toStatus()
 
     override fun peers(): List<RemoteAccessPeer> =
-        json.decodeFromString(ListSerializer(TailscalePeerWire.serializer()), Tailnet.peersJSON())
+        json.decodeFromString(ListSerializer(RemoteAccessPeerWire.serializer()), Tailnet.peersJSON())
             .map { it.toPeer() }
 
     /**

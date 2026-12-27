@@ -1,4 +1,4 @@
-package io.homeassistant.companion.android.remoteaccess.tailscale
+package io.homeassistant.companion.android.remoteaccess
 
 import java.net.Inet4Address
 import java.net.Inet6Address

@@ -174,7 +174,7 @@ private fun ManualServerContent(
         // setting it up has to be possible here and not only in settings, which a first-time user
         // cannot reach before finishing onboarding.
         HAPlainButton(
-            text = stringResource(commonR.string.remote_access_use),
+            text = stringResource(commonR.string.remote_access_use_network),
             onClick = onRemoteAccessClick,
             modifier = Modifier.fillMaxWidth(),
         )

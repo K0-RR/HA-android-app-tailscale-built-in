@@ -1,15 +1,13 @@
-package io.homeassistant.companion.android.remoteaccess.tailscale
+package io.homeassistant.companion.android.remoteaccess
 
-import io.homeassistant.companion.android.remoteaccess.RemoteAccessState
-import io.homeassistant.companion.android.remoteaccess.RemoteAccessStatus
 import kotlinx.serialization.Serializable
 
 /**
- * The bridge's status JSON. Kept separate from [RemoteAccessStatus] so Tailscale's own state names
+ * The bridge's status JSON. Kept separate from [RemoteAccessStatus] so the node's own state names
  * never leak into the rest of the app.
  */
 @Serializable
-internal data class TailscaleStatusWire(
+internal data class RemoteAccessStatusWire(
     val state: String = "",
     val authUrl: String? = null,
     val ips: List<String> = emptyList(),
